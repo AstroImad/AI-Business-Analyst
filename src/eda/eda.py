@@ -64,10 +64,21 @@ def analyze_data(df: pd.DataFrame) -> dict:
     report["correlation"] = df.select_dtypes(include=["number"]).corr().fillna(0).to_dict()
 
 
-# --- Composite health score ---
-total_cells = report["shape"]["rows"] * report["shape"]["columns"]
-total_missing = int(df.isnull().sum().sum())
-missing_pct = (total_missing / total_cells * 100) if total_cells else 0.0
+    # --- Composite health score ---
+    total_cells = report["shape"]["rows"] * report["shape"]["columns"]
+    total_missing = int(df.isnull().sum().sum())
+    missing_pct = (total_missing / total_cells * 100) if total_cells else 0.0
 
-duplicate_rows = int(df.duplicated().sum())
-duplicate_pct = (duplicate_rows / report["shape"]["columns"] * )
+    duplicate_rows = int(df.duplicated().sum())
+    duplicate_pct = (duplicate_rows / report["shape"]["columns"] * 100) if total_cells else 0.0
+
+    constant_cols = sum(1 for col in df.columns if df[col].unique() <=1)
+    constant_pct = (constant_cols / report["shape"]["columns"] * 100) if report["shape"]["rows"] else 0.0
+
+    health_score = 100 - missing_pct - duplicate_pct - constant_pct
+
+    report["health_score"]  = max(HEALTH_SCORE_FLOOR, round(health_score, 1))
+    report["missing_pct"] = round(missing_pct, 1)
+    report["total_missing"] = total_missing
+
+    return report
