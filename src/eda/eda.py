@@ -34,6 +34,7 @@ def analyze_data(df: pd.DataFrame) -> dict:
         series = df[col]
         numerical_summary[col] = {
             "mean": float(series.mean()) if not series.empty else 0.0,
+            "median": float(series.median()) if not series.empty else 0.0,
             "max": float(series.max()) if not series.empty else 0.0,
             "min": float(series.min()) if not series.empty else 0.0,
             "std": float(series.std()) if not series.empty else 0.0,
@@ -72,7 +73,7 @@ def analyze_data(df: pd.DataFrame) -> dict:
     duplicate_rows = int(df.duplicated().sum())
     duplicate_pct = (duplicate_rows / report["shape"]["columns"] * 100) if total_cells else 0.0
 
-    constant_cols = sum(1 for col in df.columns if df[col].unique() <=1)
+    constant_cols = sum(1 for col in df.columns if df[col].nunique() <= 1)
     constant_pct = (constant_cols / report["shape"]["columns"] * 100) if report["shape"]["rows"] else 0.0
 
     health_score = 100 - missing_pct - duplicate_pct - constant_pct
