@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, FiniteFloat
 from src.data_loader import load_csv
 from src.insights.flag_explainer import explain_flags
 from src.services.eda_service import run_eda
+from src.services.model_service import train_baseline
 
 
 app = FastAPI(title="AI Business Analyst")
@@ -57,6 +58,31 @@ def analyze_upload(file: UploadFile, sheet: str | None = Form(None)):
     except WORKBOOK_ERRORS as error:
         raise workbook_error() from error
     return {"summaries": summaries}
+
+
+@app.post("/model/train")
+def train_upload(file: UploadFile, target_index: int = Form(), sheet: str | None = Form(None)):
+    filename = (file.filename or "").lower()
+    if filename.endswith(".xlsx"):
+        try:
+            with open_workbook(file) as workbook:
+                if sheet not in workbook.sheet_names:
+                    raise HTTPException(400, "Choose a worksheet from this workbook to train a model.")
+                data = workbook.parse(sheet)
+        except WORKBOOK_ERRORS as error:
+            raise workbook_error() from error
+    elif filename.endswith(".csv"):
+        try:
+            data = load_csv(file.file)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+    else:
+        raise HTTPException(400, "Please upload a CSV or .xlsx file.")
+
+    try:
+        return train_baseline(data, target_index)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
 
 
 class GapFlag(BaseModel):

@@ -57,12 +57,21 @@ def render_summary(report, sheet):
             st.text(result["explanation"])
 
 
+def clear_model_result():
+    st.session_state.pop("model_result", None)
+
+
+def clear_prediction_target():
+    st.session_state.pop("prediction_target", None)
+    clear_model_result()
+
+
 def clear_model_selection():
     st.session_state.pop("model_sheet", None)
-    st.session_state.pop("prediction_target", None)
+    clear_prediction_target()
 
 
-def render_model_setup(summaries, all_sheets):
+def render_model_setup(summaries, all_sheets, files):
     reports = {summary["sheet"]: summary["report"] for summary in summaries if summary["report"] is not None}
     if not reports:
         return
@@ -74,15 +83,53 @@ def render_model_setup(summaries, all_sheets):
             list(reports),
             index=None,
             key="model_sheet",
-            on_change=lambda: st.session_state.pop("prediction_target", None),
+            on_change=clear_prediction_target,
         )
         if model_sheet is None:
             return
         report = reports[model_sheet]
     else:
-        report = next(iter(reports.values()))
+        model_sheet, report = next(iter(reports.items()))
 
-    st.selectbox("Prediction target", report["columns"], index=None, key="prediction_target")
+    target_index = st.selectbox(
+        "Prediction target", range(len(report["columns"])),
+        index=None, format_func=lambda index: str(report["columns"][index]),
+        key="prediction_target", on_change=clear_model_result,
+    )
+    if st.button("Train model", disabled=target_index is None):
+        clear_model_result()
+        form = {"target_index": target_index}
+        if model_sheet is not None:
+            form["sheet"] = model_sheet
+        with st.spinner("Training model…"):
+            st.session_state["model_result"] = request_backend("/model/train", files=files, data=form)
+
+    result = st.session_state.get("model_result")
+    if result is not None:
+        classification = result["task"] == "Classification"
+        score_format = ".1%" if classification else ".4g"
+        st.write(f"**Held-out {result['metric'].lower()}**")
+        baseline_score = result.get("baseline_score")
+        if baseline_score is None:
+            st.metric("Decision tree", format(result["score"], score_format))
+        else:
+            model_column, baseline_column = st.columns(2)
+            model_column.metric("Decision tree", format(result["score"], score_format))
+            baseline_column.metric("Simple baseline", format(baseline_score, score_format))
+            if classification:
+                st.caption("Higher is better. The baseline predicts the most common training class for every row.")
+            else:
+                st.caption("Lower is better. The baseline predicts the median training target for every row.")
+        st.caption(
+            f"{result['task']} · {result['predictor_count']} numeric predictors · "
+            f"{result['training_rows']} training rows · {result['validation_rows']} held-out rows · "
+            f"{result['excluded_rows']} rows without a usable target excluded"
+        )
+        examples = result.get("prediction_examples")
+        if examples:
+            st.write("**Actual vs. predicted**")
+            st.caption(f"Showing {len(examples)} of {result['validation_rows']} held-out predictions.")
+            st.dataframe(examples, hide_index=True)
 
 
 def main():
@@ -120,7 +167,7 @@ def main():
             st.info("This worksheet has no data rows.")
         else:
             render_summary(summary["report"], sheet)
-    render_model_setup(result["summaries"], is_excel and selected_sheet is None)
+    render_model_setup(result["summaries"], is_excel and selected_sheet is None, files)
 
 
 if __name__ == "__main__":
